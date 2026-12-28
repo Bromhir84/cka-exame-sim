@@ -259,22 +259,22 @@ async def _run_stdin(cmd: list[str], stdin: str, timeout: int = 600) -> tuple[in
     return proc.returncode or 0, (out or b"").decode("utf-8", errors="replace")
 
 
-def _kind_config(path: Path) -> None:
+def _kind_config(path: Path, cluster: str = "default") -> None:
     # No hostPort mappings: fixed host ports collide with other local services.
     # Questions are graded with kubectl from the exam terminal.
+    nodes = (
+        "  - role: control-plane\n"
+        if cluster == "single-control-plane"
+        else "  - role: control-plane\n  - role: worker\n"
+    )
     path.write_text(
-        textwrap.dedent(
-            """\
-            kind: Cluster
-            apiVersion: kind.x-k8s.io/v1alpha4
-            nodes:
-              - role: control-plane
-              - role: worker
-            networking:
-              disableDefaultCNI: true
-              podSubnet: "192.168.0.0/16"
-            """
-        ),
+        "kind: Cluster\n"
+        "apiVersion: kind.x-k8s.io/v1alpha4\n"
+        "nodes:\n"
+        f"{nodes}"
+        "networking:\n"
+        "  disableDefaultCNI: true\n"
+        '  podSubnet: "192.168.0.0/16"\n',
         encoding="utf-8",
     )
 
@@ -512,7 +512,7 @@ async def _warm_task_cluster(
     home = prepare_candidate_home(session.workdir, task.id)
     kubeconfig = _kubeconfig_for(session, task.id)
     kind_cfg = session.workdir / "kind.yaml"
-    _kind_config(kind_cfg)
+    _kind_config(kind_cfg, task.cluster)
 
     try:
         await _destroy_cluster(cluster_name)
@@ -604,7 +604,14 @@ async def _reconnect_task_cluster(session: ExamSession, task: Task) -> None:
 
     session.progress_step = 2
     session.progress_label = "Waiting for cluster API…"
-    await _wait_api(state.kubeconfig, timeout=120)
+    if task.allow_api_down:
+        try:
+            await _wait_api(state.kubeconfig, timeout=20)
+        except RuntimeError:
+            # The candidate may still be repairing the control plane.
+            pass
+    else:
+        await _wait_api(state.kubeconfig, timeout=120)
     session.progress_label = "Ready"
 
 
@@ -747,7 +754,13 @@ async def _grade_task_cluster(session: ExamSession, task_id: str) -> None:
         return
     task = _get_task(session, task_id)
     await _set_cluster_paused(state.cluster_name, False)
-    await _wait_api(state.kubeconfig, timeout=60)
+    if task.allow_api_down:
+        try:
+            await _wait_api(state.kubeconfig, timeout=15)
+        except RuntimeError:
+            pass
+    else:
+        await _wait_api(state.kubeconfig, timeout=60)
     result = await grade_task(
         task, state.kubeconfig, state.cluster_name, home=state.home
     )

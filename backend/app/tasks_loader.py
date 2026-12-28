@@ -32,6 +32,10 @@ class Task:
     weight: int
     prompt: str
     dir: Path
+    # "single-control-plane" is one node that is both control plane and worker.
+    cluster: str = "default"
+    # The question may leave the API down until the candidate repairs it.
+    allow_api_down: bool = False
 
     @property
     def domain_label(self) -> str:
@@ -86,6 +90,9 @@ def _load_task_dir(task_id: str, root: Path) -> Task:
     prompt = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
     # Weight in YAML is ignored for exams; slots assign weight at selection time.
     weight = int(meta.get("weight") or 0)
+    cluster = str(meta.get("cluster") or "default")
+    if cluster not in ("default", "single-control-plane"):
+        raise ValueError(f"Task {task_id} has unknown cluster: {cluster}")
     return Task(
         id=meta.get("id", task_id),
         title=meta["title"],
@@ -93,6 +100,8 @@ def _load_task_dir(task_id: str, root: Path) -> Task:
         weight=weight,
         prompt=prompt,
         dir=task_dir,
+        cluster=cluster,
+        allow_api_down=bool(meta.get("allow_api_down")),
     )
 
 
@@ -155,12 +164,44 @@ def bank_summary(tasks_dir: Path | None = None) -> dict:
     }
 
 
+# This repair is longer than the other troubleshooting questions, so when it
+# is drawn it takes a larger share of that domain's points.
+MIGRATED_NODE_TASK = "113-migrated-control-plane"
+
+
 def _distribute_weights(n: int) -> list[int]:
     """Split 100 points across n tasks as evenly as possible."""
     if n <= 0:
         raise ValueError("need at least one task to distribute weights")
-    base, rem = divmod(100, n)
+    return _split_points(100, n)
+
+
+def _split_points(total: int, n: int) -> list[int]:
+    if n <= 0:
+        raise ValueError("need at least one task to split points")
+    base, rem = divmod(total, n)
     return [base + (1 if i < rem else 0) for i in range(n)]
+
+
+def _weight_migrated_node(selected: list[Task]) -> None:
+    """Give the migrated-node question more points than the other troubleshooting ones."""
+    heavy = next((task for task in selected if task.id == MIGRATED_NODE_TASK), None)
+    if heavy is None:
+        return
+    peers = [
+        task
+        for task in selected
+        if task.domain == "troubleshooting" and task.id != heavy.id
+    ]
+    if not peers:
+        return
+    total = heavy.weight + sum(task.weight for task in peers)
+    heavy.weight = max(task.weight for task in peers) + 4
+    # Leave at least one point for every other troubleshooting question.
+    heavy.weight = min(heavy.weight, total - len(peers))
+    shares = _split_points(total - heavy.weight, len(peers))
+    for task, share in zip(peers, shares, strict=True):
+        task.weight = share
 
 
 def select_exam_tasks(
@@ -189,6 +230,7 @@ def select_exam_tasks(
             task = copy(base)
             task.weight = weight
             selected.append(task)
+        _weight_migrated_node(selected)
         return selected
 
     slots = load_slots(root)
@@ -211,6 +253,7 @@ def select_exam_tasks(
         task = copy(base)
         task.weight = slot.weight
         selected.append(task)
+    _weight_migrated_node(selected)
     return selected
 
 

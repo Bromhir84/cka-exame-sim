@@ -692,7 +692,7 @@ export default function App() {
               </select>
               <p className="lobby-note">
                 {domainFilter
-                  ? `Practice mode: all ${selectedDomainMeta?.count ?? ""} questions in this domain, weights equalized to 100%.`
+                  ? `Practice mode: all ${selectedDomainMeta?.count ?? ""} questions in this domain. Weights sum to 100%.`
                   : bank?.note}
               </p>
             </div>
