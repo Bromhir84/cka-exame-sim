@@ -1,0 +1,6 @@
+id: 113-migrated-control-plane
+title: Repair a migrated control-plane node
+domain: troubleshooting
+weight: 15
+cluster: single-control-plane
+allow_api_down: true

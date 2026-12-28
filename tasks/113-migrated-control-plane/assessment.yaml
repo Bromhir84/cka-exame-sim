@@ -1,0 +1,13 @@
+checks:
+  - id: etcd
+    description: API server uses the in-cluster etcd
+    weight: 35
+    script: checks/etcd.sh
+  - id: node
+    description: Original node is Ready and registered
+    weight: 35
+    script: checks/node.sh
+  - id: workload
+    description: migrated/web has 1 Ready replica
+    weight: 30
+    script: checks/workload.sh

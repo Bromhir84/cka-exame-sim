@@ -132,7 +132,7 @@ bank:
   - 98-configmap-envfrom-pod
   - 99-pvc-access-mode-romany
   - 100-downwardapi-volume
-  # troubleshooting (24)
+  # troubleshooting (25)
   - 07-fix-workload
   - 08-fix-cluster
   - 27-crashloop-fix
@@ -157,3 +157,4 @@ bank:
   - 110-fix-cm-key
   - 111-fix-deploy-label
   - 112-fix-liveness-kill
+  - 113-migrated-control-plane
